@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { opticsStore, OpticsState } from '@/lib/store/useOpticsStore';
+import { METAATOM_LIBRARIES } from '@/lib/optics/materials';
 import { targetPhaseToDiameter } from '@/lib/optics/rcwaLut';
 import { aperturePhase, FarFieldInput } from '@/lib/optics/farField';
 import { pbResponse } from '@/lib/optics/finLut';
@@ -49,10 +50,10 @@ export function latticePillarGeometry(state: OpticsState, x: number, y: number, 
 export function latticeFinGeometry(state: OpticsState, x: number, y: number, input = latticePhaseInput(state)) {
   const targetPhase = latticeTargetPhase(state, x, y, input);
   if (state.design && state.design.kind !== 'legacy') {
-    const fin = selectFin(targetJones(state.design, x, y, state.designWavelength, state.diameter), state.designWavelength);
+    const fin = selectFin(targetJones(state.design, x, y, state.designWavelength, state.diameter), state.designWavelength, state.material);
     return { targetPhase, angle: fin.angle, lengthNm: fin.lengthNm, widthNm: fin.widthNm };
   }
-  const fin = pbResponse(state.designWavelength, state.designWavelength);
+  const fin = pbResponse(state.designWavelength, state.designWavelength, state.material);
   return { targetPhase, angle: pbFinAngle(targetPhase), lengthNm: fin.lengthNm, widthNm: fin.widthNm };
 }
 
@@ -266,8 +267,8 @@ export class NanostructureLatticeViewer {
 
     const markerScale = state.diameter / 30;
     this.substrate?.scale.set(markerScale, markerScale, 1);
-    const heightUm = vector ? 0.6 : state.heightNm / 1000;
-    const pitch = vector ? 0.25 : state.pitchNm / 1000;
+    const heightUm = state.heightNm / 1000;
+    const pitch = state.pitchNm / 1000;
     const positions = unsupported ? [] : latticePositions(state.diameter, pitch);
     let targetMesh = fins ? this.finMesh : this.pillarMesh;
     if (positions.length > targetMesh.instanceMatrix.count) {
@@ -285,7 +286,7 @@ export class NanostructureLatticeViewer {
     const note = document.getElementById('metasurface-geometry-note');
     if (note && vector) note.textContent = unsupported
       ? `Candidate geometry unavailable: ${unsupported} The phase map still shows the ideal target.`
-      : `${state.responseModel === 'ideal' ? 'Candidate implementation; fields show the exact ideal target.' : 'Fields use the displayed library-selected nanofins.'} TiO₂, 250 nm pitch, 600 nm height. Colors show ${state.design.kind === 'hybrid' ? (state.phaseMapChannel === 1 ? 'PB phase' : 'dynamic phase') : `target phase for channel ${state.phaseMapChannel === 1 ? 2 : 1}`}.`;
+      : `${state.responseModel === 'ideal' ? 'Candidate implementation; fields show the exact ideal target.' : 'Fields use the displayed library-selected nanofins.'} ${METAATOM_LIBRARIES[state.material].shortLabel}, ${state.pitchNm} nm pitch, ${state.heightNm} nm height. Colors show ${state.design.kind === 'hybrid' ? (state.phaseMapChannel === 1 ? 'PB phase' : 'dynamic phase') : `target phase for channel ${state.phaseMapChannel === 1 ? 2 : 1}`}.`;
     const phaseInput = latticePhaseInput(state);
     let index = 0;
     for (const [x, y] of positions) {

@@ -78,7 +78,9 @@ describe('polarization-resolved metasurface designs', () => {
     expect(designKey(a)).not.toBe(designKey(b));
     expect(librarySupport(0.532, 0.532)).toBeNull();
     expect(librarySupport(0.399, 0.532)).toContain('within');
-    expect(librarySupport(0.532, 0.532, 'Si')).toContain('TiO2');
+    expect(librarySupport(1.03, 1.03, 'Si', 450, 550)).toBeNull();
+    expect(librarySupport(0.532, 0.532, 'Si')).toContain('450 nm pitch');
+    expect(librarySupport(0.532, 0.532, 'GaN')).toContain('TiO2 and Si');
   });
 
   it('matches the best geometry and orientation by full complex Frobenius error', () => {
@@ -111,6 +113,12 @@ describe('polarization-resolved metasurface designs', () => {
         const out = applyJones(j, input);
         expect(out.ex.re ** 2 + out.ex.im ** 2 + out.ey.re ** 2 + out.ey.im ** 2).toBeLessThanOrEqual(1.01);
       }
+    }
+    const siSelection = selectFin(targetJones(defaultOrthogonalDesign(), 0.2, 0.1, 1.03, 12), 1.03, 'Si');
+    const jSi = finMatrix(siSelection, 1.03, 'Si');
+    for (const input of [{ ex: c(1), ey: c(0) }, { ex: c(0), ey: c(1) }]) {
+      const out = applyJones(jSi, input);
+      expect(out.ex.re ** 2 + out.ex.im ** 2 + out.ey.re ** 2 + out.ey.im ** 2).toBeLessThanOrEqual(1.01);
     }
     expect(() => finMatrix(selection, 0.3)).toThrow(RangeError);
     expect(() => finMatrix(selection, Number.NaN)).toThrow(RangeError);

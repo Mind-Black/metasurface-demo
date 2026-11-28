@@ -1,26 +1,48 @@
-import { TiO2_Dispersion, Silicon_Dispersion, MaterialDispersion } from './materials';
-import { UNIT_CELL_TABLE as TABLE } from './unitCellTable';
+import { TiO2_Dispersion, Silicon_Dispersion, MaterialDispersion, type MaterialId } from './materials';
+import { UNIT_CELL_TABLE } from './unitCellTable';
+import { ASI_UNIT_CELL_TABLE } from './asiUnitCellTable';
 
-export const TABLE_PITCH_UM = TABLE.pitchNm / 1000;
+interface UnitCellTable {
+  readonly pitchNm: number;
+  readonly heightNm: number;
+  readonly diametersNm: readonly number[];
+  readonly wavelengthsNm: readonly number[];
+  readonly re: readonly number[];
+  readonly im: readonly number[];
+}
+
+const UNIT_CELL_TABLES: Record<MaterialId, UnitCellTable> = {
+  TiO2: UNIT_CELL_TABLE,
+  Si: ASI_UNIT_CELL_TABLE,
+};
+
+export const TABLE_PITCH_UM = UNIT_CELL_TABLE.pitchNm / 1000;
+export const tablePitchUm = (material: MaterialId = 'TiO2'): number =>
+  UNIT_CELL_TABLES[material].pitchNm / 1000;
+
 const TAU = 2 * Math.PI;
 const FINE_STEP_NM = 1;
 const PHASE_BINS = 1024;
 
 interface ByDiameter { re: Float64Array; im: Float64Array }
 
-const byWavelength = new Map<number, ByDiameter>();
-const designs = new Map<number, { offset: number; diameterIndex: Int32Array }>();
+const byWavelength = new Map<string, ByDiameter>();
+const designs = new Map<string, { offset: number; diameterIndex: Int32Array }>();
 const phaseResponses = new Map<string, { re: Float64Array; im: Float64Array }>();
 
-const isTabulated = (heightNm: number, pitchNm: number, material: string) =>
-  material === 'TiO2' && heightNm === TABLE.heightNm && pitchNm === TABLE.pitchNm;
+const isTabulated = (heightNm: number, pitchNm: number, material: MaterialId) => {
+  const table = UNIT_CELL_TABLES[material];
+  return !!table && heightNm === table.heightNm && pitchNm === table.pitchNm;
+};
 
 /** RCWA t(d) at one wavelength on a 1 nm diameter grid, interpolated from the table. */
-function responseAt(wavelengthNm: number): ByDiameter {
-  let result = byWavelength.get(wavelengthNm);
+function responseAt(wavelengthNm: number, material: MaterialId = 'TiO2'): ByDiameter {
+  const key = `${material}|${wavelengthNm}`;
+  let result = byWavelength.get(key);
   if (result) return result;
-  const lams = TABLE.wavelengthsNm;
-  const ds = TABLE.diametersNm;
+  const table = UNIT_CELL_TABLES[material];
+  const lams = table.wavelengthsNm;
+  const ds = table.diametersNm;
   const clamped = Math.max(lams[0], Math.min(lams[lams.length - 1], wavelengthNm));
   let w = 0;
   while (w < lams.length - 2 && lams[w + 1] < clamped) w++;
@@ -35,11 +57,11 @@ function responseAt(wavelengthNm: number): ByDiameter {
     const mix = (src: readonly number[]) =>
       (1 - u) * ((1 - v) * at(w, d, src) + v * at(w, d + 1, src)) +
       u * ((1 - v) * at(w + 1, d, src) + v * at(w + 1, d + 1, src));
-    result.re[i] = mix(TABLE.re);
-    result.im[i] = mix(TABLE.im);
+    result.re[i] = mix(table.re);
+    result.im[i] = mix(table.im);
   }
   if (byWavelength.size >= 128) byWavelength.clear();
-  byWavelength.set(wavelengthNm, result);
+  byWavelength.set(key, result);
   return result;
 }
 
@@ -47,10 +69,11 @@ function responseAt(wavelengthNm: number): ByDiameter {
  * Picks, for each target phase, the pillar whose RCWA t(d) projects most strongly on it.
  * Only phase differences matter, so the common phase offset is chosen to maximize that overlap.
  */
-function designFor(wavelengthNm: number) {
-  let design = designs.get(wavelengthNm);
+function designFor(wavelengthNm: number, material: MaterialId = 'TiO2') {
+  const key = `${material}|${wavelengthNm}`;
+  let design = designs.get(key);
   if (design) return design;
-  const { re, im } = responseAt(wavelengthNm);
+  const { re, im } = responseAt(wavelengthNm, material);
   const project = (phase: number) => {
     const c = Math.cos(phase);
     const s = Math.sin(phase);
@@ -73,17 +96,21 @@ function designFor(wavelengthNm: number) {
   const diameterIndex = new Int32Array(PHASE_BINS);
   for (let b = 0; b < PHASE_BINS; b++) diameterIndex[b] = project(((b + 0.5) * TAU) / PHASE_BINS + offset).best;
   design = { offset, diameterIndex };
-  designs.set(wavelengthNm, design);
+  designs.set(key, design);
   return design;
 }
 
 /** Transmission at λ of the pillar designed at λ0 for each target phase bin (bin / 1024 · 2π). */
-export function phaseResponse(designWavelengthUm: number, wavelengthUm: number): { re: Float64Array; im: Float64Array } {
-  const key = `${designWavelengthUm}|${wavelengthUm}`;
+export function phaseResponse(
+  designWavelengthUm: number,
+  wavelengthUm: number,
+  material: MaterialId = 'TiO2'
+): { re: Float64Array; im: Float64Array } {
+  const key = `${material}|${designWavelengthUm}|${wavelengthUm}`;
   let result = phaseResponses.get(key);
   if (result) return result;
-  const design = designFor(Math.round(designWavelengthUm * 1000));
-  const t = responseAt(wavelengthUm * 1000);
+  const design = designFor(Math.round(designWavelengthUm * 1000), material);
+  const t = responseAt(wavelengthUm * 1000, material);
   const c = Math.cos(design.offset);
   const s = Math.sin(design.offset);
   result = { re: new Float64Array(PHASE_BINS), im: new Float64Array(PHASE_BINS) };
@@ -158,11 +185,12 @@ export function queryUnitCellLUT(
   const transmission = Math.sqrt(Math.min(1.0, Math.max(0, (tMax / denom) * internalLoss)));
 
   if (isTabulated(heightNm, pitchNm, material)) {
-    const { re, im } = responseAt(wavelengthNm);
-    const first = TABLE.diametersNm[0];
-    const last = TABLE.diametersNm[TABLE.diametersNm.length - 1];
+    const table = UNIT_CELL_TABLES[material];
+    const { re, im } = responseAt(wavelengthNm, material);
+    const first = table.diametersNm[0];
+    const last = table.diametersNm[table.diametersNm.length - 1];
     const i = Math.round((Math.max(first, Math.min(last, safeDiameter)) - first) / FINE_STEP_NM);
-    const phase = Math.atan2(im[i], re[i]) - designFor(wavelengthNm).offset;
+    const phase = Math.atan2(im[i], re[i]) - designFor(wavelengthNm, material).offset;
     return { phase: ((phase % TAU) + TAU) % TAU, transmission: Math.hypot(re[i], im[i]),
       aspectRatio: ar, fabFeasible: feasible, fabWarning: warning, nEff };
   }
@@ -191,8 +219,9 @@ export function targetPhaseToDiameter(
   const tau = TAU;
   const phase = ((targetPhase % tau) + tau) % tau;
   if (isTabulated(heightNm, pitchNm, material)) {
+    const table = UNIT_CELL_TABLES[material];
     const bin = Math.floor((phase / tau) * PHASE_BINS) % PHASE_BINS;
-    return TABLE.diametersNm[0] + designFor(wavelengthNm).diameterIndex[bin] * FINE_STEP_NM;
+    return table.diametersNm[0] + designFor(wavelengthNm, material).diameterIndex[bin] * FINE_STEP_NM;
   }
   const minD = Math.max(80, heightNm / 10);
   const maxD = Math.min(340, pitchNm - 40);

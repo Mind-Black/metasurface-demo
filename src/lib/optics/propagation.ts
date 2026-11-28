@@ -8,7 +8,7 @@
 import { aperturePhase, cellField, deviceChannels, FarFieldInput } from './farField';
 import { fft } from './fft';
 import { ChannelMix, mixKey } from './polarization';
-import { phaseResponse, TABLE_PITCH_UM } from './rcwaLut';
+import { phaseResponse, tablePitchUm } from './rcwaLut';
 import { isVectorDevice, vectorDeviceKey, vectorSampler } from './vectorDevice';
 
 export { fft };
@@ -166,7 +166,7 @@ function scalarKey(p: FarFieldInput): string {
   const mask = p.hologram && p.cghPhaseMask ? maskKey(p.cghPhaseMask) : '0';
   const axicon = p.axicon ? `1|${p.axiconNA ?? 0}` : '0';
   return [p.wavelength, p.designWavelength, p.focalLength, p.diameter, p.deflectionAngle,
-    p.topologicalCharge, p.lens, p.deflect, p.vortex, p.hologram, mask, axicon].join('|');
+    p.topologicalCharge, p.lens, p.deflect, p.vortex, p.hologram, mask, axicon, p.material ?? 'TiO2'].join('|');
 }
 
 /** Identifies everything that changes the displayed field, polarization included. */
@@ -211,8 +211,9 @@ export function deviceSpectrum(p: FarFieldInput, mix: ChannelMix | null = null):
     spectrumCache.unshift(entry);
     return entry;
   }
-  const pitch = TABLE_PITCH_UM;
-  const response = phaseResponse(p.designWavelength, p.wavelength);
+  const mat = p.material ?? 'TiO2';
+  const pitch = tablePitchUm(mat);
+  const response = phaseResponse(p.designWavelength, p.wavelength, mat);
   const re = scratchRe;
   const im = scratchIm;
   re.fill(0);

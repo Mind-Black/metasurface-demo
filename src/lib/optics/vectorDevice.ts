@@ -1,4 +1,5 @@
 import type { FarFieldInput } from './farField';
+import { METAATOM_LIBRARIES } from './materials';
 import { cabs2, jonesFromStokes, type ChannelMix } from './polarization';
 import { applyJones, conjVector, designBasis, designCell, designKey, librarySupport,
   projectJones, targetJones, type JonesVector } from './metasurface';
@@ -6,9 +7,11 @@ import { applyJones, conjVector, designBasis, designCell, designKey, librarySupp
 export const isVectorDevice = (p: FarFieldInput): boolean => !!p.design && p.design.kind !== 'legacy';
 
 export function vectorDeviceKey(p: FarFieldInput): string {
+  const mat = p.material ?? 'TiO2';
+  const lib = METAATOM_LIBRARIES[mat];
   return JSON.stringify([designKey(p.design ?? { kind: 'legacy' }), p.responseModel ?? 'ideal',
-    p.designWavelength, p.wavelength, p.diameter, p.material ?? 'TiO2', p.pitchNm ?? 250,
-    p.heightNm ?? 600, p.stokes ?? [1, 0, 0, 1], p.analyzer ?? 'none']);
+    p.designWavelength, p.wavelength, p.diameter, mat, p.pitchNm ?? lib.pitchNm,
+    p.heightNm ?? lib.heightNm, p.stokes ?? [1, 0, 0, 1], p.analyzer ?? 'none']);
 }
 
 export function vectorChannels(p: FarFieldInput): ChannelMix[] {
@@ -19,7 +22,9 @@ export function vectorChannels(p: FarFieldInput): ChannelMix[] {
 }
 
 export function predictionSupport(p: FarFieldInput): string | null {
-  return librarySupport(p.designWavelength, p.wavelength, p.material ?? 'TiO2', p.pitchNm ?? 250, p.heightNm ?? 600);
+  const mat = p.material ?? 'TiO2';
+  const lib = METAATOM_LIBRARIES[mat];
+  return librarySupport(p.designWavelength, p.wavelength, mat, p.pitchNm ?? lib.pitchNm, p.heightNm ?? lib.heightNm);
 }
 
 /** One common aperture evaluator for every propagated view. Projection is coherent. */
@@ -30,6 +35,7 @@ export function vectorSampler(p: FarFieldInput): (x: number, y: number, componen
     const error = predictionSupport(p);
     if (error) throw new RangeError(error);
   }
+  const mat = p.material ?? 'TiO2';
   const input = jonesFromStokes(p.stokes ?? [1, 0, 0, 1]);
   const basis = designBasis(design);
   const analyzer = p.analyzer ?? 'none';
@@ -42,7 +48,7 @@ export function vectorSampler(p: FarFieldInput): (x: number, y: number, componen
   }
   return (x, y, component, out) => {
     const matrix = p.responseModel === 'library'
-      ? designCell(design, x, y, p.designWavelength, p.diameter, p.wavelength, 'library').matrix
+      ? designCell(design, x, y, p.designWavelength, p.diameter, p.wavelength, 'library', mat).matrix
       : targetJones(design, x, y, p.designWavelength, p.diameter);
     const field = applyJones(matrix, input);
     const value = projection ? projectJones(field, projection) : component === 0 ? field.ex : field.ey;
@@ -61,17 +67,19 @@ export interface DeviceDiagnostics {
 export function vectorDiagnostics(p: FarFieldInput): DeviceDiagnostics | undefined {
   const design = p.design;
   if (!design || design.kind === 'legacy' || predictionSupport(p)) return undefined;
+  const mat = p.material ?? 'TiO2';
+  const lib = METAATOM_LIBRARIES[mat];
   const input = jonesFromStokes(p.stokes ?? [1, 0, 0, 1]);
   const basis = designBasis(design);
   const outputs = basis.map(conjVector);
-  const pitch = (p.pitchNm ?? 250) / 1000;
+  const pitch = (p.pitchNm ?? lib.pitchNm) / 1000;
   const radius = p.diameter / 2, limit = Math.floor(radius / pitch);
   let count = 0, transmission = 0, error = 0;
   const leakage: [number, number] = [0, 0];
   for (let iy = -limit; iy <= limit; iy++) for (let ix = -limit; ix <= limit; ix++) {
     const x = ix * pitch, y = iy * pitch;
     if (x * x + y * y > radius * radius) continue;
-    const cell = designCell(design, x, y, p.designWavelength, p.diameter, p.wavelength, 'library');
+    const cell = designCell(design, x, y, p.designWavelength, p.diameter, p.wavelength, 'library', mat);
     const field = applyJones(cell.matrix, input);
     transmission += cabs2(field.ex) + cabs2(field.ey);
     for (let j = 0; j < 2; j++) {

@@ -19,7 +19,17 @@ test.describe('Optical Metasurfaces Platform E2E Tests', () => {
     await expect(page.locator('#wavefield-canvas')).toBeVisible();
 
     await expect(page.locator('.hud-grid')).toHaveCount(0);
-    await expect(page.locator('#demo-material-picker')).toBeHidden();
+    await expect(page.locator('#demo-material-picker')).toBeVisible();
+
+    // Switch to the 1030 nm amorphous silicon library and back
+    await page.locator('button[data-demo-mat="Si"]').click();
+    await expect(page.locator('#demo-label-wavelength')).toHaveText('1030 nm');
+    await expect(page.locator('#lattice-pitch')).toHaveText('450');
+    await expect(page.locator('#lattice-material')).toHaveText('a-Si');
+    await page.locator('button[data-demo-mat="TiO2"]').click();
+    await expect(page.locator('#demo-label-wavelength')).toHaveText('532 nm');
+    await expect(page.locator('#lattice-pitch')).toHaveText('250');
+    await expect(page.locator('#lattice-material')).toHaveText('TiO₂');
 
     // No severe unhandled runtime crashes
     expect(consoleErrors.filter(e => !e.includes('favicon'))).toHaveLength(0);

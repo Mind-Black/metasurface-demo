@@ -1,6 +1,8 @@
 import { getAxiconTargetPhase, getBeamDeflectorPhase, getMetalensTargetPhase, getVortexBeamPhase } from './phaseProfiles';
 import { generateTargetBitmap, sampleHologramPhase } from './gerchbergSaxton';
-import { FIN_CELL_TABLE as TABLE } from './finCellTable';
+import { FIN_CELL_TABLE } from './finCellTable';
+import { ASI_FIN_CELL_TABLE } from './asiFinCellTable';
+import type { MaterialId } from './materials';
 import { finJones, type Complex } from './polarization';
 
 export interface PhaseProfile {
@@ -105,43 +107,68 @@ export function designKey(design: DeviceDesign): string {
   return `m2-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-const LAMS = TABLE.wavelengthsNm;
-const nL = TABLE.lengthsNm.length, nW = TABLE.widthsNm.length;
+interface FinTable {
+  readonly pitchNm: number;
+  readonly heightNm: number;
+  readonly lengthsNm: readonly number[];
+  readonly widthsNm: readonly number[];
+  readonly wavelengthsNm: readonly number[];
+  readonly longRe: readonly number[];
+  readonly longIm: readonly number[];
+  readonly shortRe: readonly number[];
+  readonly shortIm: readonly number[];
+}
+
+const FIN_TABLES: Record<MaterialId, FinTable> = {
+  TiO2: FIN_CELL_TABLE,
+  Si: ASI_FIN_CELL_TABLE,
+};
+
 const selectionCache = new Map<string, FinSelection>();
 const responseCache = new Map<string, JonesMatrix>();
-const candidateCache = new Map<number, Array<{ tL: Complex; tS: Complex }>>();
+const candidateCache = new Map<string, Array<{ tL: Complex; tS: Complex }>>();
 function cachePut<K, V>(map: Map<K, V>, key: K, value: V, max = 512): void { if (map.size >= max) map.delete(map.keys().next().value as K); map.set(key, value); }
 export function librarySupport(designWavelength: number, wavelength: number, material = 'TiO2', pitchNm = 250, heightNm = 600): string | null {
-  if (material !== 'TiO2') return `The response library supports TiO2, not ${material}.`;
-  if (pitchNm !== TABLE.pitchNm) return `The response library uses a ${TABLE.pitchNm} nm pitch.`;
-  if (heightNm !== TABLE.heightNm) return `The response library uses a ${TABLE.heightNm} nm height.`;
+  if (material !== 'TiO2' && material !== 'Si') return `The response library supports TiO2 and Si, not ${material}.`;
+  const table = FIN_TABLES[material];
+  if (pitchNm !== table.pitchNm) return `The response library uses a ${table.pitchNm} nm pitch.`;
+  if (heightNm !== table.heightNm) return `The response library uses a ${table.heightNm} nm height.`;
+  const lams = table.wavelengthsNm;
   for (const [label, value] of [['Design wavelength', designWavelength], ['Operating wavelength', wavelength]] as const) {
     const nm = value * 1000;
-    if (!Number.isFinite(nm) || nm < LAMS[0] || nm > LAMS[LAMS.length - 1]) return `${label} must be within ${LAMS[0]}–${LAMS[LAMS.length - 1]} nm for the response library.`;
+    if (!Number.isFinite(nm) || nm < lams[0] || nm > lams[lams.length - 1]) return `${label} must be within ${lams[0]}–${lams[lams.length - 1]} nm for the response library.`;
   }
   return null;
 }
 
-function interp(g: number, wavelengthNm: number): { tL: Complex; tS: Complex } {
-  let lo = 0; while (lo < LAMS.length - 2 && LAMS[lo + 1] < wavelengthNm) lo++;
-  const u = (wavelengthNm - LAMS[lo]) / (LAMS[lo + 1] - LAMS[lo]);
+function interp(g: number, wavelengthNm: number, material: MaterialId = 'TiO2'): { tL: Complex; tS: Complex } {
+  const table = FIN_TABLES[material];
+  const lams = table.wavelengthsNm;
+  const nL = table.lengthsNm.length;
+  const nW = table.widthsNm.length;
+  let lo = 0; while (lo < lams.length - 2 && lams[lo + 1] < wavelengthNm) lo++;
+  const u = (wavelengthNm - lams[lo]) / (lams[lo + 1] - lams[lo]);
   const i = lo * nL * nW + g, j = (lo + 1) * nL * nW + g;
   const pair = (re: readonly number[], im: readonly number[]): Complex => C(re[i] * (1 - u) + re[j] * u, im[i] * (1 - u) + im[j] * u);
-  return { tL: pair(TABLE.longRe, TABLE.longIm), tS: pair(TABLE.shortRe, TABLE.shortIm) };
+  return { tL: pair(table.longRe, table.longIm), tS: pair(table.shortRe, table.shortIm) };
 }
 function matrixEntries(angle: number, tL: Complex, tS: Complex): JonesMatrix { return finJones(tL, tS, angle); }
 function frobenius2(a: JonesMatrix, b: JonesMatrix): number { let s = 0; for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) { const d = C(a[r][c].re - b[r][c].re, a[r][c].im - b[r][c].im); s += mag2(d); } return s; }
-export function selectFin(target: JonesMatrix, designWavelength: number): FinSelection {
-  const unsupported = librarySupport(designWavelength, designWavelength);
+export function selectFin(target: JonesMatrix, designWavelength: number, material: MaterialId = 'TiO2'): FinSelection {
+  const table = FIN_TABLES[material];
+  const unsupported = librarySupport(designWavelength, designWavelength, material, table.pitchNm, table.heightNm);
   if (unsupported) throw new RangeError(unsupported);
-  const key = `${designWavelength}|${target.flat(2).map(z => `${z.re},${z.im}`).join(';')}`;
+  const key = `${material}|${designWavelength}|${target.flat(2).map(z => `${z.re},${z.im}`).join(';')}`;
   const cached = selectionCache.get(key); if (cached) return cached;
   const nm = designWavelength * 1000;
-  let best: FinSelection = { index: 0, lengthNm: TABLE.lengthsNm[0], widthNm: TABLE.widthsNm[0], angle: 0, error: Infinity };
-  let candidates = candidateCache.get(nm);
+  const nL = table.lengthsNm.length;
+  const nW = table.widthsNm.length;
+  let best: FinSelection = { index: 0, lengthNm: table.lengthsNm[0], widthNm: table.widthsNm[0], angle: 0, error: Infinity };
+  const candKey = `${material}|${nm}`;
+  let candidates = candidateCache.get(candKey);
   if (!candidates) {
-    candidates = Array.from({ length: nL * nW }, (_, g) => interp(g, nm));
-    cachePut(candidateCache, nm, candidates, 64);
+    candidates = Array.from({ length: nL * nW }, (_, g) => interp(g, nm, material));
+    cachePut(candidateCache, candKey, candidates, 64);
   }
   for (let g = 0; g < nL * nW; g++) {
     const { tL, tS } = candidates[g];
@@ -156,21 +183,22 @@ export function selectFin(target: JonesMatrix, designWavelength: number): FinSel
     const theta = 0.5 * Math.atan2(dotY, dotX);
     const candidate = matrixEntries(theta, tL, tS);
     const err = frobenius2(target, candidate);
-    if (err < best.error * best.error) best = { index: g, lengthNm: TABLE.lengthsNm[Math.floor(g / nW)], widthNm: TABLE.widthsNm[g % nW], angle: theta, error: Math.sqrt(err) };
+    if (err < best.error * best.error) best = { index: g, lengthNm: table.lengthsNm[Math.floor(g / nW)], widthNm: table.widthsNm[g % nW], angle: theta, error: Math.sqrt(err) };
   }
   cachePut(selectionCache, key, best, 32768); return best;
 }
-export function finMatrix(selection: FinSelection, wavelength: number): JonesMatrix {
+export function finMatrix(selection: FinSelection, wavelength: number, material: MaterialId = 'TiO2'): JonesMatrix {
+  const lams = FIN_TABLES[material].wavelengthsNm;
   const nm = wavelength * 1000;
-  if (!Number.isFinite(nm) || nm < LAMS[0] || nm > LAMS[LAMS.length - 1]) throw new RangeError(`Wavelength must be within ${LAMS[0]}–${LAMS[LAMS.length - 1]} nm for the fin response table.`);
-  const key = `${selection.index}|${selection.angle}|${nm}`;
+  if (!Number.isFinite(nm) || nm < lams[0] || nm > lams[lams.length - 1]) throw new RangeError(`Wavelength must be within ${lams[0]}–${lams[lams.length - 1]} nm for the fin response table.`);
+  const key = `${material}|${selection.index}|${selection.angle}|${nm}`;
   const got = responseCache.get(key); if (got) return got;
-  const { tL, tS } = interp(selection.index, nm), value = finJones(tL, tS, selection.angle);
+  const { tL, tS } = interp(selection.index, nm, material), value = finJones(tL, tS, selection.angle);
   cachePut(responseCache, key, value, 32768); return value;
 }
-export function designCell(design: Exclude<DeviceDesign, { kind: 'legacy' }>, x: number, y: number, designWavelength: number, diameter: number, wavelength: number, response: ResponseModel): { target: JonesMatrix; matrix: JonesMatrix; fin: FinSelection } {
+export function designCell(design: Exclude<DeviceDesign, { kind: 'legacy' }>, x: number, y: number, designWavelength: number, diameter: number, wavelength: number, response: ResponseModel, material: MaterialId = 'TiO2'): { target: JonesMatrix; matrix: JonesMatrix; fin: FinSelection } {
   const target = targetJones(design, x, y, designWavelength, diameter);
-  const fin = selectFin(target, designWavelength);
-  const matrix = response === 'ideal' ? target : finMatrix(fin, wavelength);
+  const fin = selectFin(target, designWavelength, material);
+  const matrix = response === 'ideal' ? target : finMatrix(fin, wavelength, material);
   return { target, matrix, fin };
 }

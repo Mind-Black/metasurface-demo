@@ -1,4 +1,5 @@
 import { generateTargetBitmap, runGerchbergSaxton } from '@/lib/optics/gerchbergSaxton';
+import { METAATOM_LIBRARIES } from '@/lib/optics/materials';
 import type { Analyzer, PhaseMechanism, Stokes } from '@/lib/optics/polarization';
 import { defaultHybridDesign, defaultOrthogonalDesign } from '@/lib/optics/metasurface';
 import type { DeviceDesign, PhaseProfile, ResponseModel } from '@/lib/optics/metasurface';
@@ -239,8 +240,14 @@ class OpticsStore {
         if (Number.isFinite(value)) this.update({ axiconNA: Math.max(-0.85, Math.min(0.85, value)) });
       },
       setMaterial: (material) => {
-        const designWl = material === 'Si' ? 1.55 : 0.532;
-        this.update({ material, designWavelength: designWl });
+        const lib = METAATOM_LIBRARIES[material];
+        this.update({
+          material,
+          designWavelength: lib.designWavelengthUm,
+          wavelength: lib.designWavelengthUm,
+          pitchNm: lib.pitchNm,
+          heightNm: lib.heightNm,
+        });
       },
       setRenderMode: (renderMode) => this.update({ renderMode }),
       setIntensityScale: (intensityScale) => this.update({ intensityScale }),

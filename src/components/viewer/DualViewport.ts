@@ -1,4 +1,5 @@
-import { opticsStore, OpticsState, DeviceType, RenderMode, ActiveGradients, MAX_HOLOGRAM_ITERATIONS } from '@/lib/store/useOpticsStore';
+import { opticsStore, OpticsState, DeviceType, RenderMode, ActiveGradients, MAX_HOLOGRAM_ITERATIONS, MaterialType } from '@/lib/store/useOpticsStore';
+import { METAATOM_LIBRARIES } from '@/lib/optics/materials';
 import { WavefieldRenderer } from './WavefieldCanvas';
 import { NanostructureLatticeViewer } from './NanostructureLattice';
 import { XYProfileRenderer } from './XYProfileCanvas';
@@ -108,7 +109,7 @@ export class DualViewport {
           <div class="viewport-card mobile-active" id="lattice-card">
             <div class="viewport-header-badge">
               <span class="badge-label">3D Nanostructure Lattice</span>
-              <span class="badge-info">250 nm pitch · D = <span id="lattice-diameter">30.0</span> µm</span>
+              <span class="badge-info"><span id="lattice-pitch">250</span> nm pitch · <span id="lattice-material">TiO₂</span> · D = <span id="lattice-diameter">30.0</span> µm</span>
             </div>
             <div class="viewport-actions"><button class="icon-btn" id="btn-reset-cam" title="Reset 3D Camera" aria-label="Reset Camera">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
@@ -439,6 +440,20 @@ export class DualViewport {
             <div class="demo-controls-grid">
               <div class="demo-control-group">
                 <div class="demo-control-label-row">
+                  <span class="demo-label">Metaatom Library:</span>
+                  <span id="demo-label-material" class="demo-val">TiO₂</span>
+                </div>
+                <div class="demo-btn-group" id="demo-material-picker" role="group" aria-label="Metaatom Material Library">
+                  <button type="button" class="demo-toggle-btn active" data-demo-mat="TiO2" aria-pressed="true">TiO₂ (532 nm)</button>
+                  <button type="button" class="demo-toggle-btn" data-demo-mat="Si" aria-pressed="false">a-Si (1030 nm)</button>
+                </div>
+                <div class="demo-helper-note" id="demo-material-note">
+                  SiO₂ substrate · 250 nm pitch · 600 nm height · λ₀ = 532 nm
+                </div>
+              </div>
+
+              <div class="demo-control-group">
+                <div class="demo-control-label-row">
                   <label for="demo-slider-diameter" class="demo-label">
                     <span>Aperture Diameter (<span class="math-tex">D</span>):</span>
                   </label>
@@ -482,6 +497,7 @@ export class DualViewport {
                   <button type="button" class="demo-chip chip-wl-blue" data-demo-wl="400">400nm (Blue)</button>
                   <button type="button" class="demo-chip chip-wl-green active" data-demo-wl="532">532nm (Green)</button>
                   <button type="button" class="demo-chip chip-wl-red" data-demo-wl="650">650nm (Red)</button>
+                  <button type="button" class="demo-chip chip-wl-nir" data-demo-wl="1030">1030nm (NIR)</button>
                   <button type="button" class="demo-chip chip-wl-nir" data-demo-wl="1550">1550nm (NIR)</button>
                 </div>
               </div>
@@ -528,22 +544,6 @@ export class DualViewport {
                   <button type="button" class="demo-chip" data-demo-focal="15">Short (15 µm)</button>
                   <button type="button" class="demo-chip active" data-demo-focal="25">Nominal (25 µm)</button>
                   <button type="button" class="demo-chip" data-demo-focal="38">Long (38 µm)</button>
-                </div>
-              </div>
-
-
-              <!-- Material Selector -->
-              <div class="demo-control-group hidden">
-                <div class="demo-control-label-row">
-                  <span class="demo-label">Dielectric Material:</span>
-                  <span id="demo-label-material" class="demo-val">TiO₂</span>
-                </div>
-                <div class="demo-btn-group" id="demo-material-picker">
-                  <button type="button" class="demo-toggle-btn active" data-demo-mat="TiO2" disabled>TiO₂ (Visible)</button>
-                  <button type="button" class="demo-toggle-btn" data-demo-mat="Si" disabled>Silicon (Si - NIR)</button>
-                </div>
-                <div class="demo-helper-note">
-                  Refractive index <span class="math-tex">n \approx 2.4</span> for TiO₂, <span class="math-tex">n \approx 3.48</span> for Si
                 </div>
               </div>
             </div>
@@ -1145,6 +1145,13 @@ export class DualViewport {
       });
     });
 
+    demoMatBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mat = btn.dataset.demoMat as MaterialType | undefined;
+        if (mat) opticsStore.getState().setMaterial(mat);
+      });
+    });
+
     // Deflector controls
     const demoDeflectSlider = this.container.querySelector<HTMLInputElement>('#demo-slider-deflection');
     const demoPeriodSlider = this.container.querySelector<HTMLInputElement>('#demo-slider-period');
@@ -1398,15 +1405,16 @@ export class DualViewport {
       }
       this.container.querySelector('#legacy-polarization-help')?.toggleAttribute('hidden', state.design.kind !== 'legacy');
       const mechanismNote = this.container.querySelector('#pol-mechanism-note');
+      const matLabel = METAATOM_LIBRARIES[state.material].shortLabel;
       if (mechanismNote) {
         mechanismNote.textContent = pb
-          ? 'Identical TiO₂ nanofins, each rotated by θ = φ/2. RCP in → LCP out carries +φ (the designed device); LCP in → RCP out carries −φ (a diverging lens, mirrored deflection, ℓ → −ℓ, a diverging axicon, the twin hologram). The unconverted part keeps its polarization and gets no phase profile.'
-          : 'Circular TiO₂ pillars are isotropic: the phase delay depends on diameter only, and the transmitted polarization equals the input.';
+          ? `Identical ${matLabel} nanofins, each rotated by θ = φ/2. RCP in → LCP out carries +φ (the designed device); LCP in → RCP out carries −φ (a diverging lens, mirrored deflection, ℓ → −ℓ, a diverging axicon, the twin hologram). The unconverted part keeps its polarization and gets no phase profile.`
+          : `Circular ${matLabel} pillars are isotropic: the phase delay depends on diameter only, and the transmitted polarization equals the input.`;
       }
       const finReadout = this.container.querySelector('#pol-fin-readout');
       if (finReadout) {
         if (pb) {
-          const fin = pbResponse(state.designWavelength, state.wavelength);
+          const fin = pbResponse(state.designWavelength, state.wavelength, state.material);
           finReadout.textContent = `Fin ${fin.lengthNm} × ${fin.widthNm} × ${state.heightNm} nm, chosen at λ₀ = ${(state.designWavelength * 1000).toFixed(0)} nm. `
             + `At ${(state.wavelength * 1000).toFixed(0)} nm, ${(cabs2(fin.d) * 100).toFixed(0)}% of the incident power is helicity-converted and ${(cabs2(fin.c) * 100).toFixed(0)}% passes unconverted.`;
         } else {
@@ -1572,6 +1580,11 @@ export class DualViewport {
         if (demoFocalInput.value !== nextInputVal) demoFocalInput.value = nextInputVal;
       }
 
+      const lib = METAATOM_LIBRARIES[state.material];
+      const latticePitch = this.container.querySelector('#lattice-pitch');
+      if (latticePitch) latticePitch.textContent = String(state.pitchNm);
+      const latticeMaterial = this.container.querySelector('#lattice-material');
+      if (latticeMaterial) latticeMaterial.textContent = lib.shortLabel;
       const latticeDiameter = this.container.querySelector('#lattice-diameter');
       if (latticeDiameter) latticeDiameter.textContent = state.diameter.toFixed(1);
       const labelDemoDiam = this.container.querySelector('#demo-label-diameter');
@@ -1588,8 +1601,16 @@ export class DualViewport {
       }
 
       const labelDemoMat = this.container.querySelector('#demo-label-material');
-      if (labelDemoMat) labelDemoMat.textContent = state.material === 'Si' ? 'Silicon (Si)' : 'TiO₂';
-      demoMatBtns.forEach((b) => b.classList.toggle('active', b.dataset.demoMat === state.material));
+      if (labelDemoMat) labelDemoMat.textContent = lib.shortLabel;
+      const materialNote = this.container.querySelector('#demo-material-note');
+      if (materialNote) {
+        materialNote.textContent = `${lib.substrate} substrate · ${state.pitchNm} nm pitch · ${state.heightNm} nm height · λ₀ = ${(state.designWavelength * 1000).toFixed(0)} nm`;
+      }
+      demoMatBtns.forEach((b) => {
+        const active = b.dataset.demoMat === state.material;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
 
       demoFocalChips.forEach((chip) => {
         const val = parseFloat(chip.dataset.demoFocal || '0');
@@ -1708,7 +1729,7 @@ export class DualViewport {
 
 
       // Check if demonstration or optical parameters changed
-      const demonstrationKey = `${state.deviceType}_${ag.lens}_${ag.deflect}_${ag.vortex}_${ag.axicon}_${ag.hologram}_${state.wavelength}_${state.designWavelength}_${state.focalLength}_${state.diameter}_${state.deflectionAngle}_${state.topologicalCharge}_${state.axiconNA}_${state.hologramTarget}_${state.hologramIterations}_${Boolean(state.cghPhaseMask)}_${state.phaseMechanism}_${state.stokes.join(',')}_${state.analyzer}_${designKey(state.design)}_${state.responseModel}_${state.phaseMapChannel}`;
+      const demonstrationKey = `${state.deviceType}_${ag.lens}_${ag.deflect}_${ag.vortex}_${ag.axicon}_${ag.hologram}_${state.wavelength}_${state.designWavelength}_${state.focalLength}_${state.diameter}_${state.deflectionAngle}_${state.topologicalCharge}_${state.axiconNA}_${state.hologramTarget}_${state.hologramIterations}_${Boolean(state.cghPhaseMask)}_${state.phaseMechanism}_${state.stokes.join(',')}_${state.analyzer}_${designKey(state.design)}_${state.responseModel}_${state.phaseMapChannel}_${state.material}_${state.pitchNm}_${state.heightNm}`;
       if (demonstrationKey !== lastDemonstrationKey) {
         lastDemonstrationKey = demonstrationKey;
         const deviceChanged = lastDeviceType !== state.deviceType;

@@ -8,7 +8,7 @@
 import { pbResponse } from './finLut';
 import { sampleHologramPhase } from './gerchbergSaxton';
 import { Analyzer, ChannelMix, channelMixes, PhaseMechanism, Stokes } from './polarization';
-import { phaseResponse, TABLE_PITCH_UM } from './rcwaLut';
+import { phaseResponse, tablePitchUm } from './rcwaLut';
 import type { DeviceDesign, ResponseModel } from './metasurface';
 import { isVectorDevice, vectorChannels, vectorSampler, vectorDiagnostics, type DeviceDiagnostics } from './vectorDevice';
 
@@ -48,7 +48,7 @@ export function deviceChannels(p: FarFieldInput): ChannelMix[] | null {
   if (isVectorDevice(p)) return vectorChannels(p);
   if (!p.stokes) return null;
   const mechanism = p.mechanism ?? 'dynamic';
-  const pb = mechanism === 'pb' ? pbResponse(p.designWavelength, p.wavelength) : null;
+  const pb = mechanism === 'pb' ? pbResponse(p.designWavelength, p.wavelength, p.material ?? 'TiO2') : null;
   return channelMixes(mechanism, p.stokes, p.analyzer ?? 'none', pb);
 }
 
@@ -109,10 +109,12 @@ export function computeFarField(p: FarFieldInput, outSize = 256, sinMax = 1.0): 
   const vector = isVectorDevice(p);
   const sampleVector = vector ? vectorSampler(p) : null;
   const ideal = p.idealPitch !== undefined && !vector;
-  const nAp = ideal ? Math.ceil(p.diameter / p.idealPitch!) : 2 * Math.floor(radius / TABLE_PITCH_UM) + 1;
-  const step = ideal ? p.diameter / nAp : TABLE_PITCH_UM;
+  const mat = p.material ?? 'TiO2';
+  const pitch = tablePitchUm(mat);
+  const nAp = ideal ? Math.ceil(p.diameter / p.idealPitch!) : 2 * Math.floor(radius / pitch) + 1;
+  const step = ideal ? p.diameter / nAp : pitch;
   const k = (2 * Math.PI) / Math.max(0.05, p.wavelength);
-  const response = phaseResponse(p.designWavelength, p.wavelength);
+  const response = phaseResponse(p.designWavelength, p.wavelength, mat);
   const mixes = ideal ? null : deviceChannels(p);
   const pb = (p.mechanism ?? 'dynamic') === 'pb' && mixes !== null;
 

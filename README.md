@@ -146,6 +146,8 @@ simulation. See the [single-layer Jones-matrix constraints](https://pmc.ncbi.nlm
 | `src/lib/optics/finLut.ts` | `FinResponse`, `pbResponse`, `FIN_HEIGHT_NM`, `FIN_TABLE_SIZE` | Legacy PB rectangular nanofin lookup: linearly interpolates `FIN_CELL_TABLE` across wavelength and selects the fin geometry maximizing helicity conversion $|d|^2 = |(t_L - t_S)/2|^2$ at $\lambda_0$ |
 | `src/lib/optics/unitCellTable.ts` | `UNIT_CELL_TABLE` | **Generated file** (by `tools/rcwa/generate_unit_cell_table.py`): RCWA zeroth-order complex transmission for $\text{TiO}_2$ circular pillars on $\text{SiO}_2$ ($p = 250\text{ nm}, h = 600\text{ nm}$, $d \in [60, 210]\text{ nm}$, $\lambda \in [400, 1550]\text{ nm}$) |
 | `src/lib/optics/finCellTable.ts` | `FIN_CELL_TABLE` | **Generated file** (by `tools/rcwa/generate_fin_table.py`): RCWA zeroth-order complex transmission $(t_L, t_S)$ for $\text{TiO}_2$ rectangular nanofins on $\text{SiO}_2$ ($p = 250\text{ nm}, h = 600\text{ nm}$, $L \in [100, 210]\text{ nm}$, $W \in [50, 110]\text{ nm}$, $\lambda \in [400, 1550]\text{ nm}$) |
+| `src/lib/optics/asiUnitCellTable.ts` | `ASI_UNIT_CELL_TABLE` | **Generated file** (by `tools/rcwa/generate_asi_unit_cell_table.py`): RCWA zeroth-order complex transmission for $\text{a-Si}$ circular pillars on $\text{SiO}_2$ optimized for $1030\text{ nm}$ ($p = 450\text{ nm}, h = 550\text{ nm}$, $d \in [80, 390]\text{ nm}$, $\lambda \in [400, 1550]\text{ nm}$) |
+| `src/lib/optics/asiFinCellTable.ts` | `ASI_FIN_CELL_TABLE` | **Generated file** (by `tools/rcwa/generate_asi_fin_table.py`): RCWA zeroth-order complex transmission $(t_L, t_S)$ for $\text{a-Si}$ rectangular nanofins on $\text{SiO}_2$ optimized for $1030\text{ nm}$ ($p = 450\text{ nm}, h = 550\text{ nm}$, $L, W \in [100, 380]\text{ nm}$, $\lambda \in [400, 1550]\text{ nm}$) |
 | `src/lib/optics/fieldClient.ts` | `FieldKind`, `FieldRequest`, `FieldReply`, `deviceFromState`, `fieldClient` | Main-thread Web Worker client: maps `OpticsState` → `FarFieldInput` (`deviceFromState`) and coalesces solve requests (at most 1 running + 1 latest waiting per `FieldKind`: `'xy' \| 'xz' \| 'overview' \| 'far'`) |
 | `src/lib/optics/fieldWorker.ts` | Web Worker message handler | Validates incoming `FieldRequest` payloads, runs `computeXY`, `computeXZ`, or `computeFarField` off the main thread, and returns transferable typed-array buffers |
 
@@ -170,6 +172,8 @@ simulation. See the [single-layer Jones-matrix constraints](https://pmc.ncbi.nlm
 | `tools/rcwa/rcwa.py` | Minimal 2D Fourier Modal Method (RCWA) solver in NumPy (`conv_mat`, `pillar_grid`, `rect_grid`, `solve`, `slab`). Run directly (`python tools/rcwa/rcwa.py`) to self-test against analytical Fabry–Pérot slab transmission |
 | `tools/rcwa/generate_unit_cell_table.py` | Multiprocessing script that regenerates `src/lib/optics/unitCellTable.ts` (`N = 7` harmonics, $31\text{ diameters} \times 48\text{ wavelengths} = 1488\text{ cells}$). Use `--check` to compare truncation orders $N \in \{4, 7, 10\}$ |
 | `tools/rcwa/generate_fin_table.py` | Multiprocessing script that regenerates `src/lib/optics/finCellTable.ts` ($12\text{ lengths} \times 7\text{ widths} \times 48\text{ wavelengths} = 4032\text{ cells}$). Forces single-threaded BLAS per worker; use `--check` to verify convergence |
+| `tools/rcwa/generate_asi_unit_cell_table.py` | Multiprocessing script that regenerates `src/lib/optics/asiUnitCellTable.ts` (`N = 7` harmonics, $32\text{ diameters} \times 44\text{ wavelengths} = 1408\text{ cells}$). Use `--check` to compare truncation orders $N \in \{4, 7, 10\}$ |
+| `tools/rcwa/generate_asi_fin_table.py` | Multiprocessing script that regenerates `src/lib/optics/asiFinCellTable.ts` ($15 \times 15$ nanofins via 90° symmetry: $120\text{ unique pairs} \times 44\text{ wavelengths} = 5280\text{ cells}$). Use `--check` to verify convergence and swap symmetry |
 
 ### Tests, Numerical Oracles & Benchmarks (`tests/`)
 
@@ -285,21 +289,25 @@ Maintaining the unit boundary is the most common source of bugs when editing opt
 
 ### Playbook C: Regenerating or Extending RCWA Lookup Tables
 
-1. **Keep Dispersion Models Synchronized**: `n_tio2` and `n_sio2` in `tools/rcwa/generate_unit_cell_table.py` (imported by `generate_fin_table.py`) **must** match `TiO2_Dispersion` and `SiO2_Dispersion` in `src/lib/optics/materials.ts`.
+1. **Keep Dispersion Models Synchronized**: `n_tio2` and `n_sio2` in `tools/rcwa/generate_unit_cell_table.py` (imported by `generate_fin_table.py`) **must** match `TiO2_Dispersion` and `SiO2_Dispersion` in `src/lib/optics/materials.ts`; `n_asi` in `tools/rcwa/generate_asi_unit_cell_table.py` (imported by `generate_asi_fin_table.py`) **must** match `Silicon_Dispersion` in `src/lib/optics/materials.ts`.
 2. **Convergence Check**:
    ```bash
    cd tools/rcwa
    python rcwa.py
    python generate_unit_cell_table.py --check
    python generate_fin_table.py --check
+   python generate_asi_unit_cell_table.py --check
+   python generate_asi_fin_table.py --check
    ```
 3. **Regenerate TypeScript Tables**:
    ```bash
    cd tools/rcwa
    python generate_unit_cell_table.py
    python generate_fin_table.py
+   python generate_asi_unit_cell_table.py
+   python generate_asi_fin_table.py
    ```
-   This overwrites `src/lib/optics/unitCellTable.ts` and `src/lib/optics/finCellTable.ts`. Run `npm test` afterwards to confirm all LUT and PB solver assertions pass.
+   This overwrites `src/lib/optics/unitCellTable.ts`, `src/lib/optics/finCellTable.ts`, `src/lib/optics/asiUnitCellTable.ts`, and `src/lib/optics/asiFinCellTable.ts`. Run `npm test` afterwards to confirm all LUT and PB solver assertions pass.
 
 ### Playbook D: Adding UI Controls or Mathematical Typography
 

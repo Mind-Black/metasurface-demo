@@ -208,9 +208,27 @@ describe('OpticsStore Reactive State Management', () => {
     expect(template).toContain('data-demo-focal="38"');
     expect(template).toContain('data-demo-diam="30"');
     expect(template).toContain('data-demo-wl="532"');
-    expect(template).toContain('data-demo-mat="TiO2" disabled');
-    expect(template).toContain('data-demo-mat="Si" disabled');
+    expect(template).toContain('data-demo-wl="1030"');
+    expect(template).toContain('data-demo-mat="TiO2"');
+    expect(template).toContain('data-demo-mat="Si"');
+    expect(template).not.toContain('data-demo-mat="TiO2" disabled');
+    expect(template).not.toContain('data-demo-mat="Si" disabled');
     expect(template).not.toContain('id="hud-root"');
+  });
+
+  it('switches metaatom library parameters cleanly when setMaterial is called', () => {
+    const store = opticsStore.getState();
+    store.setMaterial('Si');
+    expect(opticsStore.getState().material).toBe('Si');
+    expect(opticsStore.getState().designWavelength).toBe(1.03);
+    expect(opticsStore.getState().wavelength).toBe(1.03);
+    expect(opticsStore.getState().pitchNm).toBe(450);
+    expect(opticsStore.getState().heightNm).toBe(550);
+    store.setMaterial('TiO2');
+    expect(opticsStore.getState().material).toBe('TiO2');
+    expect(opticsStore.getState().designWavelength).toBe(0.532);
+    expect(opticsStore.getState().pitchNm).toBe(250);
+    expect(opticsStore.getState().heightNm).toBe(600);
   });
 
   it('DualViewport renders the physical spatial scale ruler and maintains constant XYZ spatial scale across demonstrations', () => {
